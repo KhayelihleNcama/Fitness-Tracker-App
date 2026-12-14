@@ -1,0 +1,6 @@
+backend/node_modules/
+backend/.env
+backend/Lib/
+backend/Scripts/
+backend/pyvenv.cfg
+.venv/
