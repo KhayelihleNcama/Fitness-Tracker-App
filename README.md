@@ -1,5 +1,5 @@
 # Fitness-Tracker-App
-**A native Android fitness tracking application built with Kotlin, Jetpack Compose, FastAPI and PostgreSQL.**
+A native Android fitness tracking app built with Kotlin, Jetpack Compose, Node.js/Express and PostgreSQL.
 
 ## Overview
 
