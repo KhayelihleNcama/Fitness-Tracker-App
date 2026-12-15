@@ -1,6 +1,6 @@
-Fitness Tracker
+# CodeAlpha Fitness Tracker
 
-A fitness tracking system: an Android app (Kotlin, Jetpack Compose) backed by a REST API (Node.js, Express) and a PostgreSQL database. Users log daily activities such as steps, workouts and calories burned, and see daily and weekly progress.
+A fitness tracking system: an Android app (Kotlin, Jetpack Compose) backed by a REST API (Node.js, Express) and a PostgreSQL database. Users create an account, log daily activities such as steps, workouts and calories burned, and see daily and weekly progress against their own goals.
 
 Built for the **CodeAlpha App Development Internship, Task 3: Fitness Tracker App**.
 
@@ -12,15 +12,17 @@ Built for the **CodeAlpha App Development Internship, Task 3: Fitness Tracker Ap
 |---|---|
 | Database schema (PostgreSQL) | Done |
 | REST API: activity types, add, list, delete, weekly summary | Done |
-| REST API: goals | Planned |
-| REST API: authentication (register and login) | Planned |
+| REST API: daily goals | Done |
+| REST API: authentication (register, login, JWT) | Done |
 | Android app (Compose UI, Retrofit, ViewModel) | In progress |
 
 ## Features
 
+- Register and log in; every user sees only their own data
 - Log activities manually: type, duration, calories burned and steps
 - Daily summary of steps, calories and active minutes
 - Weekly progress for the last 7 days, with zero-filled days that have no activity
+- Personal daily goals for steps, calories and minutes
 - Delete mistaken entries
 - Input validation in both the API and the database
 
@@ -30,23 +32,25 @@ Built for the **CodeAlpha App Development Internship, Task 3: Fitness Tracker Ap
 
 **Functional**
 
-- A user can add, view and delete activity logs.
-- The app shows today's totals and a 7-day summary.
+- A user can create an account and log in.
+- A user can add, view and delete their own activity logs.
+- The app shows today's totals and a 7-day summary against the user's goals.
 - Data persists between sessions.
 
 **Non-functional**
 
 - Simple, clean UI with visual progress elements (progress bars, bar chart)
 - Invalid data is rejected before it reaches storage
-- Secrets (database credentials) never live in the mobile app or the repository
+- Users can never read or change each other's data
+- Secrets (database credentials, token secret) never live in the mobile app or the repository
 
-**Out of scope for version 1:** automatic step counting from phone sensors, push notifications, social features.
+**Out of scope for version 1:** automatic step counting from phone sensors, push notifications, social features, password reset by email.
 
 ### Architecture
 
 ```mermaid
 flowchart LR
-    A[Android app<br/>Kotlin + Jetpack Compose] -->|HTTPS + JSON| B[REST API<br/>Node.js + Express]
+    A[Android app<br/>Kotlin + Jetpack Compose] -->|HTTPS + JSON<br/>Bearer token| B[REST API<br/>Node.js + Express]
     B -->|SQL, parameterized| C[(PostgreSQL)]
 ```
 
@@ -56,16 +60,37 @@ The app never talks to the database directly. A mobile app cannot safely hold da
 
 ```mermaid
 flowchart TB
-    UI[UI layer<br/>Compose screens: Home, Add Activity, History]
+    UI[UI layer<br/>Compose screens: Login, Home, Add Activity, History]
     VM[ViewModel<br/>validation, totals, UI state]
     REPO[Repository<br/>single source of data]
-    API[Retrofit API client]
+    API[Retrofit API client<br/>adds the token to requests]
     UI -->|observes state| VM
     VM --> REPO
     REPO --> API
 ```
 
-Each layer has one job. The UI only displays state, the ViewModel holds the logic, and the repository hides where data comes from. This keeps screens simple and lets the data source change later (for example, adding a local cache) without rewriting them.
+Each layer has one job. The UI only displays state, the ViewModel holds the logic, and the repository hides where data comes from. This keeps screens simple and lets the data source change later without rewriting them.
+
+### Authentication flow
+
+```mermaid
+sequenceDiagram
+    participant App as Android app
+    participant API as Express API
+    participant DB as PostgreSQL
+    App->>API: POST /api/auth/login (email, password)
+    API->>DB: Find user by email
+    DB-->>API: User row with password hash
+    API->>API: bcrypt compare, then sign a JWT
+    API-->>App: 200 + token
+    App->>API: GET /api/activities (Authorization: Bearer token)
+    API->>API: Verify token signature and expiry, read user id
+    API->>DB: SELECT ... WHERE user_id = id from token
+    DB-->>API: Only this user's rows
+    API-->>App: JSON
+```
+
+The server keeps no session. The signed token proves who the caller is, and the user id used in every query comes from the token, never from the request body or URL.
 
 ### Data flow: logging an activity
 
@@ -76,8 +101,8 @@ sequenceDiagram
     participant API as Express API
     participant DB as PostgreSQL
     U->>App: Fill form, tap Save
-    App->>API: POST /api/activities (JSON)
-    API->>API: Validate fields
+    App->>API: POST /api/activities (JSON + token)
+    API->>API: Verify token, validate fields
     API->>DB: INSERT (parameterized query)
     DB-->>API: New row
     API-->>App: 201 Created + saved activity
@@ -137,31 +162,62 @@ erDiagram
 | `CHECK` constraints on the numbers | The database rejects negative values and empty entries even if the API has a bug |
 | `ON DELETE CASCADE` from users | Deleting a user removes their logs and goals |
 | Index on `activity_logs (user_id, activity_date)` | Nearly every query filters on exactly these two columns |
-| `user_goals.effective_from` | Changing a goal today does not rewrite past progress |
+| `user_goals.effective_from`; saving goals inserts a new row | Changing a goal today does not rewrite past progress, and goal history is kept |
 | Dates returned with `to_char(...)` | Avoids the `pg` driver shifting a DATE to the previous day through time-zone conversion |
+| `BIGINT` ids converted to numbers in `db.js` | The driver returns them as strings by default, which breaks typed mobile clients |
 | Totals cast with `::int` | `SUM` returns text in `pg`, and the app needs real numbers |
 | Weekly summary uses `generate_series` and `LEFT JOIN` | Days with no activity still appear, with zeros, so the chart always has 7 bars |
 | Parameterized queries (`$1`, `$2`) | Prevents SQL injection |
+| Passwords hashed with bcrypt (`bcryptjs`) | Slow, salted hashing protects passwords if the database leaks |
+| Stateless JWT (HS256, 7-day expiry) | No server-side session storage, and stolen tokens stop working eventually |
 
 ## API reference
 
 Base URL: `http://localhost:3000`
 
-| Method | Endpoint | Description | Status |
+Protected endpoints need the header `Authorization: Bearer <token>`. The token comes from register or login.
+
+| Method | Endpoint | Description | Token |
 |---|---|---|---|
-| GET | `/health` | Checks the API and database connection | Done |
-| GET | `/api/activity-types` | Lists activity types | Done |
-| POST | `/api/activities` | Adds an activity | Done |
-| GET | `/api/activities` | Lists activities, optional `?date=YYYY-MM-DD` | Done |
-| GET | `/api/activities/summary/week` | Totals for each of the last 7 days | Done |
-| DELETE | `/api/activities/:id` | Deletes an activity | Done |
-| GET, PUT | `/api/goals` | Reads and updates daily goals | Planned |
-| POST | `/api/auth/register`, `/api/auth/login` | Account creation and login (JWT) | Planned |
+| GET | `/health` | Checks the API and database connection | No |
+| POST | `/api/auth/register` | Creates an account and returns a token | No |
+| POST | `/api/auth/login` | Returns a token | No |
+| GET | `/api/auth/me` | Returns the logged-in user's profile | Yes |
+| GET | `/api/activity-types` | Lists activity types | No |
+| POST | `/api/activities` | Adds an activity | Yes |
+| GET | `/api/activities` | Lists activities, optional `?date=YYYY-MM-DD` | Yes |
+| GET | `/api/activities/summary/week` | Totals for each of the last 7 days | Yes |
+| DELETE | `/api/activities/:id` | Deletes one of your activities | Yes |
+| GET | `/api/goals` | Reads your daily goals (defaults if none saved) | Yes |
+| PUT | `/api/goals` | Saves new daily goals, effective from today | Yes |
+
+**Example: register**
+
+```http
+POST /api/auth/register
+Content-Type: application/json
+
+{
+  "email": "you@example.com",
+  "password": "at-least-8-characters",
+  "display_name": "Your Name"
+}
+```
+
+Response `201 Created`:
+
+```json
+{
+  "token": "<jwt>",
+  "user": { "id": 1, "email": "you@example.com", "display_name": "Your Name" }
+}
+```
 
 **Example: add an activity**
 
 ```http
 POST /api/activities
+Authorization: Bearer <token>
 Content-Type: application/json
 
 {
@@ -188,9 +244,14 @@ Response `201 Created`:
 }
 ```
 
-**Status codes:** `200` OK, `201` created, `204` deleted, `400` invalid input, `404` not found, `500` server error.
+**Status codes:** `200` OK, `201` created, `204` deleted, `400` invalid input, `401` missing or invalid token or wrong login, `404` not found, `409` email already registered, `500` server error.
 
-**Validation rules:** `activity_type_id` must exist, `activity_date` must be a real date in `YYYY-MM-DD` form, duration, calories and steps must be whole numbers of 0 or more, and an entry needs a duration or a step count.
+**Validation rules**
+
+- Email must be valid and unique. Password must be 8 to 72 bytes.
+- `activity_type_id` must exist, and `activity_date` must be a real date in `YYYY-MM-DD` form.
+- Duration, calories and steps must be whole numbers of 0 or more, and an entry needs a duration or a step count.
+- Goals must be whole numbers from 1 up to a sensible maximum.
 
 ## Project structure
 
@@ -202,9 +263,13 @@ CodeAlpha_FitnessTracker/
 │   ├── src/
 │   │   ├── db.js               PostgreSQL connection pool
 │   │   ├── server.js           Express app and route mounting
+│   │   ├── middleware/
+│   │   │   └── requireAuth.js  verifies the token, sets req.user
 │   │   └── routes/
+│   │       ├── auth.js         register, login, me
 │   │       ├── activityTypes.js
-│   │       └── activities.js
+│   │       ├── activities.js
+│   │       └── goals.js
 │   ├── .env.example            template for local settings
 │   └── package.json
 ├── android/                    Kotlin + Jetpack Compose app
@@ -236,12 +301,21 @@ cd backend
 cp .env.example .env
 ```
 
-Edit `.env` so the password matches the one above:
+Generate a token secret:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
+
+Edit `.env` so the password matches the one above and add the secret:
 
 ```
 PORT=3000
 DATABASE_URL=postgres://fitness_user:choose_a_password@localhost:5433/fitness
+JWT_SECRET=paste_the_generated_secret_here
 ```
+
+The server refuses to start if `JWT_SECRET` is missing or shorter than 32 characters.
 
 **3. Create the tables**
 
@@ -255,13 +329,7 @@ PowerShell:
 Get-Content sql/schema.sql | docker exec -i fitness-db psql -U fitness_user -d fitness
 ```
 
-**4. Create a development user** (until authentication is added, the API acts as user 1)
-
-```bash
-docker exec -it fitness-db psql -U fitness_user -d fitness -c "INSERT INTO users (email, password_hash, display_name) VALUES ('test@example.com', 'placeholder', 'Test User');"
-```
-
-**5. Install and run**
+**4. Install and run**
 
 ```bash
 npm install
@@ -270,20 +338,34 @@ npm run dev
 
 Open `http://localhost:3000/health`. You should see `{"status":"ok"}`.
 
+**5. Try it**
+
+Register, then use the returned token (PowerShell shown):
+
+```powershell
+$login = Invoke-RestMethod -Uri http://localhost:3000/api/auth/register -Method Post -ContentType "application/json" -Body '{"email":"you@example.com","password":"password123","display_name":"You"}'
+$token = $login.token
+Invoke-RestMethod -Uri http://localhost:3000/api/auth/me -Headers @{ Authorization = "Bearer $token" }
+```
+
 ## Security notes
 
 - `.env` is git-ignored and never committed. `.env.example` holds placeholder values only.
+- Passwords are stored only as bcrypt hashes, and hashes are never returned by the API.
+- Login returns the same error for a wrong email and a wrong password, and does the same amount of hashing work in both cases, so attackers cannot discover which emails are registered.
+- Tokens are signed with HS256, expire after 7 days, and the verifier accepts only HS256, which blocks unsigned "alg: none" tokens.
+- Every query on user data filters by the user id taken from the token. Another user's record returns `404`.
 - All SQL uses parameterized queries.
-- Passwords will be stored as hashes only (bcrypt), never as plain text.
 - Request data is validated in the API, and the database enforces the same rules with constraints.
+- Before a public deployment, add HTTPS, rate limiting on login, and refresh tokens.
 
 ## Roadmap
 
 - [x] Database schema and seed data
 - [x] Activity endpoints: add, list, delete, weekly summary
-- [ ] Goals endpoints
-- [ ] Authentication with JWT, replacing the temporary user
-- [ ] Android app: Home dashboard, Add Activity form, History screen
+- [x] Goals endpoints
+- [x] Authentication with JWT, per-user data
+- [ ] Android app: Login, Home dashboard, Add Activity form, History screen
 - [ ] Progress bars and weekly bar chart
 - [ ] Hosted deployment
 
