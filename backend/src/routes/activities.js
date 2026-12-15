@@ -3,23 +3,10 @@ const pool = require('../db');
 
 const router = express.Router();
 
-const TEMP_USER_ID = 1; // replaced by the logged-in user once we add authentication
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const MAX_INTEGER_VALUE = 2147483647;
 
 function isNonNegativeInt(value) {
-  return Number.isSafeInteger(value) && value >= 0 && value <= MAX_INTEGER_VALUE;
-}
-
-function isValidDate(value) {
-  if (typeof value !== 'string' || !DATE_PATTERN.test(value)) {
-    return false;
-  }
-
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isFinite(date.getTime())
-    && date.getUTCFullYear() > 0
-    && date.toISOString().slice(0, 10) === value;
+  return Number.isInteger(value) && value >= 0;
 }
 
 // POST /api/activities  -> add an activity
@@ -33,17 +20,14 @@ router.post('/', async (req, res) => {
     notes = null,
   } = req.body ?? {};
 
-  if (!Number.isInteger(activity_type_id) || activity_type_id < 1 || activity_type_id > 32767) {
-    return res.status(400).json({ error: 'activity_type_id must be a valid positive whole number' });
+  if (!Number.isInteger(activity_type_id)) {
+    return res.status(400).json({ error: 'activity_type_id must be a whole number' });
   }
-  if (!isValidDate(activity_date)) {
+  if (!DATE_PATTERN.test(activity_date || '')) {
     return res.status(400).json({ error: 'activity_date must look like 2026-12-14' });
   }
   if (![duration_minutes, calories_burned, steps].every(isNonNegativeInt)) {
     return res.status(400).json({ error: 'duration, calories and steps must be whole numbers, 0 or more' });
-  }
-  if (notes !== null && typeof notes !== 'string') {
-    return res.status(400).json({ error: 'notes must be text or null' });
   }
   if (duration_minutes === 0 && steps === 0) {
     return res.status(400).json({ error: 'Enter a duration or a step count' });
@@ -57,16 +41,12 @@ router.post('/', async (req, res) => {
        RETURNING id, activity_type_id,
                  to_char(activity_date, 'YYYY-MM-DD') AS activity_date,
                  duration_minutes, calories_burned, steps, notes, created_at`,
-      [TEMP_USER_ID, activity_type_id, activity_date, duration_minutes, calories_burned, steps, notes]
+      [req.user.id, activity_type_id, activity_date, duration_minutes, calories_burned, steps, notes]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
     if (err.code === '23503') {
-      if (err.constraint && err.constraint.includes('activity_type')) {
-        return res.status(400).json({ error: 'Unknown activity type' });
-      }
-      console.error('Foreign key failed (is the test user created?):', err.detail);
-      return res.status(500).json({ error: 'User not found in database' });
+      return res.status(400).json({ error: 'Unknown activity type' });
     }
     if (err.code === '22008' || err.code === '22007') {
       return res.status(400).json({ error: 'That date does not exist' });
@@ -90,7 +70,7 @@ router.get('/summary/week', async (req, res) => {
              AND l.user_id = $1
        GROUP BY d
        ORDER BY d`,
-      [TEMP_USER_ID]
+      [req.user.id]
     );
     res.json(result.rows);
   } catch (err) {
@@ -102,7 +82,12 @@ router.get('/summary/week', async (req, res) => {
 // GET /api/activities  (optional: ?date=2026-12-14)
 router.get('/', async (req, res) => {
   const { date } = req.query;
-  const params = [TEMP_USER_ID];
+
+  if (date && !DATE_PATTERN.test(date)) {
+    return res.status(400).json({ error: 'date must look like 2026-12-14' });
+  }
+
+  const params = [req.user.id];
   let sql = `
     SELECT l.id,
            to_char(l.activity_date, 'YYYY-MM-DD') AS activity_date,
@@ -112,10 +97,7 @@ router.get('/', async (req, res) => {
     JOIN activity_types t ON t.id = l.activity_type_id
     WHERE l.user_id = $1`;
 
-  if (date !== undefined) {
-    if (!isValidDate(date)) {
-      return res.status(400).json({ error: 'date must be a valid date like 2026-12-14' });
-    }
+  if (date) {
     params.push(date);
     sql += ' AND l.activity_date = $2';
   }
@@ -125,8 +107,33 @@ router.get('/', async (req, res) => {
     const result = await pool.query(sql, params);
     res.json(result.rows);
   } catch (err) {
+    if (err.code === '22008' || err.code === '22007') {
+      return res.status(400).json({ error: 'That date does not exist' });
+    }
     console.error(err);
     res.status(500).json({ error: 'Could not load activities' });
+  }
+});
+
+// DELETE /api/activities/:id
+router.delete('/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ error: 'Invalid id' });
+  }
+
+  try {
+    const result = await pool.query(
+      'DELETE FROM activity_logs WHERE id = $1 AND user_id = $2',
+      [id, req.user.id]
+    );
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Activity not found' });
+    }
+    res.status(204).send();
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not delete activity' });
   }
 });
 
