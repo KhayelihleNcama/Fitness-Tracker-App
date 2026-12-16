@@ -3,29 +3,42 @@ package com.khayelihle.fitnesstracker
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.khayelihle.fitnesstracker.ui.AuthScreen
+import com.khayelihle.fitnesstracker.ui.AuthViewModel
+import com.khayelihle.fitnesstracker.ui.SessionState
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,8 +57,39 @@ sealed class Screen(val route: String, val label: String, val icon: ImageVector)
 
 private val bottomItems = listOf(Screen.Home, Screen.Add, Screen.History)
 
+// Decides what to show: loading, login, or the main app
 @Composable
-fun FitnessTrackerApp() {
+fun FitnessTrackerApp(authViewModel: AuthViewModel = viewModel()) {
+    val session by authViewModel.session.collectAsState()
+
+    when (val current = session) {
+        SessionState.Loading -> Scaffold { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator()
+            }
+        }
+
+        SessionState.LoggedOut -> Scaffold { innerPadding ->
+            AuthScreen(
+                viewModel = authViewModel,
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
+
+        is SessionState.LoggedIn -> MainContent(
+            displayName = current.displayName,
+            onLogout = authViewModel::logout
+        )
+    }
+}
+
+@Composable
+fun MainContent(displayName: String, onLogout: () -> Unit) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -77,7 +121,7 @@ fun FitnessTrackerApp() {
             startDestination = Screen.Home.route,
             modifier = Modifier.padding(innerPadding)
         ) {
-            composable(Screen.Home.route) { HomeScreen() }
+            composable(Screen.Home.route) { HomeScreen(displayName, onLogout) }
             composable(Screen.Add.route) { AddActivityScreen() }
             composable(Screen.History.route) { HistoryScreen() }
         }
@@ -85,9 +129,19 @@ fun FitnessTrackerApp() {
 }
 
 @Composable
-fun HomeScreen() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("Home")
+fun HomeScreen(displayName: String, onLogout: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Welcome, $displayName", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(16.dp))
+        HealthCheckScreen()
+        Spacer(Modifier.height(24.dp))
+        OutlinedButton(onClick = onLogout) { Text("Log out") }
     }
 }
 
