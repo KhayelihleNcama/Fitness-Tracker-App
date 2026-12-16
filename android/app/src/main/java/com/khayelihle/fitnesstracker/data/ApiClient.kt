@@ -27,6 +27,12 @@ interface ApiService {
 
     @GET("api/auth/me")
     suspend fun me(): User
+
+    @GET("api/activity-types")
+    suspend fun activityTypes(): List<ActivityType>
+
+    @POST("api/activities")
+    suspend fun addActivity(@Body body: NewActivityRequest): SavedActivity
 }
 
 object ApiClient {

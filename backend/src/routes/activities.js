@@ -5,6 +5,10 @@ const router = express.Router();
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+function isDateString(value) {
+  return typeof value === 'string' && DATE_PATTERN.test(value);
+}
+
 function isNonNegativeInt(value) {
   return Number.isInteger(value) && value >= 0;
 }
@@ -23,7 +27,7 @@ router.post('/', async (req, res) => {
   if (!Number.isInteger(activity_type_id)) {
     return res.status(400).json({ error: 'activity_type_id must be a whole number' });
   }
-  if (!DATE_PATTERN.test(activity_date || '')) {
+  if (!isDateString(activity_date)) {
     return res.status(400).json({ error: 'activity_date must look like 2026-12-14' });
   }
   if (![duration_minutes, calories_burned, steps].every(isNonNegativeInt)) {
@@ -56,24 +60,37 @@ router.post('/', async (req, res) => {
   }
 });
 
-// GET /api/activities/summary/week  -> last 7 days, one row per day
+// GET /api/activities/summary/week  -> 7 days ending on ?end=YYYY-MM-DD (default: server's today)
+// The app sends its own local date, so "today" matches the phone's time zone.
 router.get('/summary/week', async (req, res) => {
+  const { end } = req.query;
+
+  if (end !== undefined && !isDateString(end)) {
+    return res.status(400).json({ error: 'end must look like 2026-12-14' });
+  }
+
   try {
     const result = await pool.query(
       `SELECT to_char(d::date, 'YYYY-MM-DD')              AS day,
               COALESCE(SUM(l.steps), 0)::int              AS total_steps,
               COALESCE(SUM(l.calories_burned), 0)::int    AS total_calories,
               COALESCE(SUM(l.duration_minutes), 0)::int   AS total_minutes
-       FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, interval '1 day') AS d
+       FROM generate_series(
+              COALESCE($2::date, CURRENT_DATE) - 6,
+              COALESCE($2::date, CURRENT_DATE),
+              interval '1 day') AS d
        LEFT JOIN activity_logs l
               ON l.activity_date = d::date
              AND l.user_id = $1
        GROUP BY d
        ORDER BY d`,
-      [req.user.id]
+      [req.user.id, end ?? null]
     );
     res.json(result.rows);
   } catch (err) {
+    if (err.code === '22008' || err.code === '22007') {
+      return res.status(400).json({ error: 'That date does not exist' });
+    }
     console.error(err);
     res.status(500).json({ error: 'Could not load weekly summary' });
   }
@@ -83,7 +100,7 @@ router.get('/summary/week', async (req, res) => {
 router.get('/', async (req, res) => {
   const { date } = req.query;
 
-  if (date && !DATE_PATTERN.test(date)) {
+  if (date !== undefined && !isDateString(date)) {
     return res.status(400).json({ error: 'date must look like 2026-12-14' });
   }
 
@@ -97,7 +114,7 @@ router.get('/', async (req, res) => {
     JOIN activity_types t ON t.id = l.activity_type_id
     WHERE l.user_id = $1`;
 
-  if (date) {
+  if (date !== undefined) {
     params.push(date);
     sql += ' AND l.activity_date = $2';
   }

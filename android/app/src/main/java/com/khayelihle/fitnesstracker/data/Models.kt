@@ -26,3 +26,20 @@ data class AuthResponse(
 
 // The backend sends errors as {"error": "message"}
 data class ErrorResponse(val error: String?)
+data class ActivityType(
+    val id: Int,
+    val name: String,
+    @SerializedName("counts_steps") val countsSteps: Boolean
+)
+
+data class NewActivityRequest(
+    @SerializedName("activity_type_id") val activityTypeId: Int,
+    @SerializedName("activity_date") val activityDate: String,
+    @SerializedName("duration_minutes") val durationMinutes: Int,
+    @SerializedName("calories_burned") val caloriesBurned: Int,
+    val steps: Int,
+    val notes: String?
+)
+
+// The server replies with the saved row; for now we only need its id
+data class SavedActivity(val id: Long)
