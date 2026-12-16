@@ -43,3 +43,16 @@ data class NewActivityRequest(
 
 // The server replies with the saved row; for now we only need its id
 data class SavedActivity(val id: Long)
+
+data class Goals(
+    @SerializedName("daily_steps_goal") val stepsGoal: Int,
+    @SerializedName("daily_calories_goal") val caloriesGoal: Int,
+    @SerializedName("daily_minutes_goal") val minutesGoal: Int
+)
+
+data class DaySummary(
+    val day: String,
+    @SerializedName("total_steps") val steps: Int,
+    @SerializedName("total_calories") val calories: Int,
+    @SerializedName("total_minutes") val minutes: Int
+)

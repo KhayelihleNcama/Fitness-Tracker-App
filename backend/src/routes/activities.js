@@ -5,10 +5,6 @@ const router = express.Router();
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-function isDateString(value) {
-  return typeof value === 'string' && DATE_PATTERN.test(value);
-}
-
 function isNonNegativeInt(value) {
   return Number.isInteger(value) && value >= 0;
 }
@@ -27,7 +23,7 @@ router.post('/', async (req, res) => {
   if (!Number.isInteger(activity_type_id)) {
     return res.status(400).json({ error: 'activity_type_id must be a whole number' });
   }
-  if (!isDateString(activity_date)) {
+  if (!DATE_PATTERN.test(activity_date || '')) {
     return res.status(400).json({ error: 'activity_date must look like 2026-12-14' });
   }
   if (![duration_minutes, calories_burned, steps].every(isNonNegativeInt)) {
@@ -65,7 +61,7 @@ router.post('/', async (req, res) => {
 router.get('/summary/week', async (req, res) => {
   const { end } = req.query;
 
-  if (end !== undefined && !isDateString(end)) {
+  if (end !== undefined && !DATE_PATTERN.test(end)) {
     return res.status(400).json({ error: 'end must look like 2026-12-14' });
   }
 
@@ -100,7 +96,7 @@ router.get('/summary/week', async (req, res) => {
 router.get('/', async (req, res) => {
   const { date } = req.query;
 
-  if (date !== undefined && !isDateString(date)) {
+  if (date && !DATE_PATTERN.test(date)) {
     return res.status(400).json({ error: 'date must look like 2026-12-14' });
   }
 
@@ -114,7 +110,7 @@ router.get('/', async (req, res) => {
     JOIN activity_types t ON t.id = l.activity_type_id
     WHERE l.user_id = $1`;
 
-  if (date !== undefined) {
+  if (date) {
     params.push(date);
     sql += ' AND l.activity_date = $2';
   }

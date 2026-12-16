@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.khayelihle.fitnesstracker.data.ApiClient
 
 sealed interface SessionState {
     data object Loading : SessionState
@@ -34,6 +35,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     val form: StateFlow<AuthFormState> = _form.asStateFlow()
 
     init {
+        ApiClient.onUnauthorized = { logout() }
         viewModelScope.launch {
             val saved = repository.restoreSession()
             _session.value = if (saved != null) {
