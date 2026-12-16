@@ -56,3 +56,13 @@ data class DaySummary(
     @SerializedName("total_calories") val calories: Int,
     @SerializedName("total_minutes") val minutes: Int
 )
+
+data class ActivityItem(
+    val id: Long,
+    @SerializedName("activity_date") val date: String,
+    @SerializedName("activity_type") val type: String,
+    @SerializedName("duration_minutes") val minutes: Int,
+    @SerializedName("calories_burned") val calories: Int,
+    val steps: Int,
+    val notes: String?
+)

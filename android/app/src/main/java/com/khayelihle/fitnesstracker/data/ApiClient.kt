@@ -2,6 +2,8 @@ package com.khayelihle.fitnesstracker.data
 
 import com.google.gson.annotations.SerializedName
 import okhttp3.Interceptor
+import retrofit2.http.DELETE
+import retrofit2.http.Path
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -40,8 +42,13 @@ interface ApiService {
 
     @GET("api/activities/summary/week")
     suspend fun weekSummary(@Query("end") end: String): List<DaySummary>
-}
 
+    @GET("api/activities")
+    suspend fun activities(): List<ActivityItem>
+
+    @DELETE("api/activities/{id}")
+    suspend fun deleteActivity(@Path("id") id: Long)
+}
 object ApiClient {
     // Phone over USB: "adb reverse" forwards the phone's localhost to your PC.
     // Emulator: use "http://10.0.2.2:3000/" instead.
