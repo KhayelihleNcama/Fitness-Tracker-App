@@ -14,7 +14,7 @@ Built for the **CodeAlpha App Development Internship, Task 3: Fitness Tracker Ap
 | REST API: activity types, add, list, delete, weekly summary | Done |
 | REST API: daily goals | Done |
 | REST API: authentication (register, login, JWT) | Done |
-| Android app (Compose UI, Retrofit, ViewModel) | In progress |
+| Android app: login, Home dashboard, Add Activity, History | Done |
 
 ## Features
 
@@ -23,8 +23,9 @@ Built for the **CodeAlpha App Development Internship, Task 3: Fitness Tracker Ap
 - Daily summary of steps, calories and active minutes
 - Weekly progress for the last 7 days, with zero-filled days that have no activity
 - Personal daily goals for steps, calories and minutes
-- Delete mistaken entries
-- Input validation in both the API and the database
+- Delete mistaken entries, with a confirmation step
+- Android app with a Home dashboard (progress bars and a 7-day chart), an Add Activity form and a History list grouped by day
+- Input validation in both the app, the API and the database
 
 ## System design
 
@@ -186,7 +187,7 @@ Protected endpoints need the header `Authorization: Bearer <token>`. The token c
 | GET | `/api/activity-types` | Lists activity types | No |
 | POST | `/api/activities` | Adds an activity | Yes |
 | GET | `/api/activities` | Lists activities, optional `?date=YYYY-MM-DD` | Yes |
-| GET | `/api/activities/summary/week` | Totals for each of the last 7 days | Yes |
+| GET | `/api/activities/summary/week` | Totals for each of the last 7 days, ending on optional `?end=YYYY-MM-DD` (the app sends the phone's local date) | Yes |
 | DELETE | `/api/activities/:id` | Deletes one of your activities | Yes |
 | GET | `/api/goals` | Reads your daily goals (defaults if none saved) | Yes |
 | PUT | `/api/goals` | Saves new daily goals, effective from today | Yes |
@@ -273,6 +274,10 @@ CodeAlpha_FitnessTracker/
 │   ├── .env.example            template for local settings
 │   └── package.json
 ├── android/                    Kotlin + Jetpack Compose app
+│   └── app/src/main/java/com/khayelihle/fitnesstracker/
+│       ├── MainActivity.kt     navigation and login gate
+│       ├── data/               Retrofit client, models, repositories, saved session
+│       └── ui/                 screens and ViewModels (Auth, Home, Add, History)
 └── README.md
 ```
 
@@ -348,6 +353,28 @@ $token = $login.token
 Invoke-RestMethod -Uri http://localhost:3000/api/auth/me -Headers @{ Authorization = "Bearer $token" }
 ```
 
+## Getting started (Android app)
+
+**Requirements:** Android Studio, an Android phone (Android 7 or newer) with USB debugging on, or an emulator. The backend above must be running.
+
+**1. Open the project.** In Android Studio choose **File, Open** and select the `android` folder, then wait for the Gradle sync to finish.
+
+**2. Connect the phone** by USB and accept the "Allow USB debugging" prompt.
+
+**3. Forward the port.** The app calls `http://localhost:3000`, and this command makes the phone's `localhost` reach your computer. Repeat it after unplugging the phone or restarting adb:
+
+```bash
+adb reverse tcp:3000 tcp:3000
+```
+
+On Windows the adb program is in `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
+
+**4. Run** the app from Android Studio, then register an account.
+
+**Using an emulator instead:** change `BASE_URL` in `data/ApiClient.kt` to `http://10.0.2.2:3000/`, which is how an emulator reaches the computer. Plain HTTP is allowed only for `localhost` and `10.0.2.2`, in `res/xml/network_security_config.xml`.
+
+**Android architecture:** MVVM. Compose screens observe a ViewModel, the ViewModel calls a repository, and the repository calls the REST API through Retrofit. The login token is stored with DataStore and attached to every request by an OkHttp interceptor. If the server rejects the token, the app logs the user out automatically.
+
 ## Security notes
 
 - `.env` is git-ignored and never committed. `.env.example` holds placeholder values only.
@@ -365,8 +392,9 @@ Invoke-RestMethod -Uri http://localhost:3000/api/auth/me -Headers @{ Authorizati
 - [x] Activity endpoints: add, list, delete, weekly summary
 - [x] Goals endpoints
 - [x] Authentication with JWT, per-user data
-- [ ] Android app: Login, Home dashboard, Add Activity form, History screen
-- [ ] Progress bars and weekly bar chart
+- [x] Android app: Login, Home dashboard, Add Activity form, History screen
+- [x] Progress bars and weekly bar chart
+- [ ] Screen for editing daily goals inside the app
 - [ ] Hosted deployment
 
 ## About
